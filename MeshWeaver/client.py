@@ -1,5 +1,11 @@
 
 import asyncio
+import cloudpickle
+
+
+# Python function that we want the server to execute
+def add_numbers(a, b):
+    return a + b
 
 
 class ClientNode(asyncio.DatagramProtocol):
@@ -10,23 +16,34 @@ class ClientNode(asyncio.DatagramProtocol):
     def connection_made(self, transport):
         self.transport = transport
 
-        message = "Hello Server! This is Node B."
+        # Prepare the function and arguments
+        task = (add_numbers, (10, 20))
+
+        # Serialize the task
+        task_data = cloudpickle.dumps(task)
 
         print("Client Node started.")
-        print("Sending message to Server Node...")
+        print("Sending remote task: add_numbers(10, 20)")
+        print("Task sent to Server Node.")
 
+        # Send the task to the server
         self.transport.sendto(
-            message.encode(),
+            task_data,
             ("127.0.0.1", 9999)
         )
 
     def datagram_received(self, data, addr):
-        response = data.decode()
 
-        print(f"\nResponse received: {response}")
+        # Deserialize the server response
+        status, result = cloudpickle.loads(data)
+
+        if status == "success":
+            print(f"\nRemote task result: {result}")
+        else:
+            print(f"\nRemote task failed: {result}")
 
         if not self.response_future.done():
-            self.response_future.set_result(response)
+            self.response_future.set_result(result)
 
 
 async def main():
@@ -41,9 +58,11 @@ async def main():
     )
 
     try:
-        await asyncio.wait_for(response_future, timeout=5)
+        await asyncio.wait_for(response_future, timeout=10)
+
     except asyncio.TimeoutError:
         print("Server did not respond.")
+
     finally:
         transport.close()
 

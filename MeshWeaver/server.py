@@ -1,23 +1,40 @@
 
 import asyncio
+import cloudpickle
 
 
 class ServerNode(asyncio.DatagramProtocol):
 
     def connection_made(self, transport):
         self.transport = transport
-        print("MeshWeaver Server is running on port 9999")
+        print("MeshWeaver Task Server is running on port 9999")
 
     def datagram_received(self, data, addr):
-        message = data.decode()
+        print("\nTask received from client.")
 
-        print(f"\nMessage received from {addr}")
-        print(f"Client says: {message}")
+        try:
+            # Deserialize the received Python function and arguments
+            task_function, task_arguments = cloudpickle.loads(data)
 
-        response = "Hello! Server received your message."
+            print(f"Executing task: {task_function.__name__}")
+            print(f"Arguments: {task_arguments}")
 
-        self.transport.sendto(response.encode(), addr)
-        print("Response sent to client.")
+            # Execute the function
+            result = task_function(*task_arguments)
+
+            # Serialize the result
+            response = cloudpickle.dumps(("success", result))
+
+            print(f"Task completed. Result: {result}")
+
+        except Exception as error:
+            response = cloudpickle.dumps(("error", str(error)))
+            print(f"Task failed: {error}")
+
+        # Send the result back to the client
+        self.transport.sendto(response, addr)
+
+        print("Result sent back to client.")
 
 
 async def main():
@@ -31,9 +48,11 @@ async def main():
 
     try:
         await asyncio.Future()
+
     finally:
         transport.close()
 
 
 if __name__ == "__main__":
     asyncio.run(main())
+
