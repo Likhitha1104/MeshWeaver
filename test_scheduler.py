@@ -128,7 +128,99 @@ async def main():
         print("Result:", task["result"])
 
         print("=======================================")
+                # WEEK 3: TEST UNSUPPORTED TASK HANDLING
 
+        print("\n========== ERROR HANDLING TEST ==========")
+
+        error_task_id = node1.task_scheduler.schedule_task(
+            "unknown_task",
+            {"args": [10, 20]}
+        )
+
+        await asyncio.sleep(2)
+
+        error_task = node1.task_scheduler.pending_tasks[error_task_id]
+
+        print("\n========== ERROR TASK STATUS ==========")
+        print("Task ID:", error_task_id)
+        print("Task Name:", error_task["task_name"])
+        print("Status:", error_task["status"])
+        print("Result:", error_task["result"])
+        print("=======================================")
+                # WEEK 3: TEST INVALID TASK ARGUMENTS
+
+        print("\n========== INVALID ARGUMENT TEST ==========")
+
+        invalid_task_id = node1.task_scheduler.schedule_task(
+            "add_numbers",
+            {"args": ["ten", 20]}
+        )
+
+        await asyncio.sleep(2)
+
+        invalid_task = node1.task_scheduler.pending_tasks[invalid_task_id]
+
+        print("\n========== INVALID TASK STATUS ==========")
+        print("Task ID:", invalid_task_id)
+        print("Task Name:", invalid_task["task_name"])
+        print("Status:", invalid_task["status"])
+        print("Result:", invalid_task["result"])
+        print("==========================================")
+                # WEEK 3: TEST INVALID ARGUMENT FORMAT
+
+        print("\n========== INVALID ARGUMENT FORMAT TEST ==========")
+
+        malformed_task_id = node1.task_scheduler.schedule_task(
+            "add_numbers",
+            {"args": "10,20"}
+        )
+
+        await asyncio.sleep(2)
+
+        malformed_task = node1.task_scheduler.pending_tasks[malformed_task_id]
+
+        print("\n========== MALFORMED TASK STATUS ==========")
+        print("Task ID:", malformed_task_id)
+        print("Task Name:", malformed_task["task_name"])
+        print("Status:", malformed_task["status"])
+        print("Result:", malformed_task["result"])
+        print("==========================================")
+                # WEEK 3: TEST DUPLICATE TASK HANDLING
+
+        print("\n========== DUPLICATE TASK TEST ==========")
+
+        duplicate_task_id = "duplicate-test-001"
+
+        duplicate_message = {
+            "type": "TASK_REQUEST",
+            "task_id": duplicate_task_id,
+            "task_name": "add_numbers",
+            "payload": {"args": [10, 20]}
+        }
+
+        # Send the task for the first time
+        node1.send_message(
+            duplicate_message,
+            ("127.0.0.1", 9003)
+        )
+
+        await asyncio.sleep(1)
+
+        # Send the same task ID again
+        node1.send_message(
+            duplicate_message,
+            ("127.0.0.1", 9003)
+        )
+
+        await asyncio.sleep(2)
+
+        print("\n========== DUPLICATE TASK RESULT ==========")
+        print("Task ID:", duplicate_task_id)
+        print(
+            "Cached Result:",
+            node3.task_manager.completed_tasks.get(duplicate_task_id)
+        )
+        print("===========================================")
     finally:
 
         for task in background_tasks:
