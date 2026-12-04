@@ -171,10 +171,21 @@ class KademliaNode(asyncio.DatagramProtocol):
     def send_message(self, message, address):
 
         if self.transport is None:
+            print("Cannot send message: transport is None")
+            return
+
+        if self.transport.is_closing():
+            print("Cannot send message: transport is closing")
             return
 
         data = json.dumps(message).encode()
 
+        print(
+            f"\nUDP SEND: {self.node_name} "
+            f"-> {address}, Type: {message.get('type')}"
+        )
+        print("SENDER SOCKET:", self.transport.get_extra_info("sockname"))
+        print("DESTINATION:", address)
         self.transport.sendto(data, address)
 
     # ---------------------------------
@@ -182,7 +193,10 @@ class KademliaNode(asyncio.DatagramProtocol):
     # ---------------------------------
 
     def datagram_received(self, data, addr):
-
+        print(
+            f"\nUDP RECEIVE: {self.node_name} "
+            f"<- {addr}, Bytes: {len(data)}"
+        )
         try:
 
             message = json.loads(data.decode())
@@ -326,7 +340,13 @@ class KademliaNode(asyncio.DatagramProtocol):
                 self.task_manager.handle_message(message, addr)
             
             elif message_type == "TASK_RESULT":
-            
+
+                print("\n========== TASK RESULT RECEIVED ==========")
+                print("Received by:", self.node_name)
+                print("Task ID:", message.get("task_id"))
+                print("Status:", message.get("status"))
+                print("Result:", message.get("result"))
+                print("==========================================")
                 self.task_scheduler.handle_result(message)
         except (
             json.JSONDecodeError,

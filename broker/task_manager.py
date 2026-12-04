@@ -144,4 +144,11 @@ class TaskManager:
             "completed_at": time.time()
         }
 
+        print("\n========== SENDING TASK RESULT ==========")
+        print("Task ID:", task_id)
+        print("Destination:", addr)
+        print("Status:", status)
+        print("Result:", result)
+        print("=========================================")
+
         self.node.send_message(response, addr)

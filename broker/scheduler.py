@@ -1,9 +1,15 @@
 
+import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
 
 from broker.router import LoadBalancer
+
+
+# Retry configuration
+TASK_TIMEOUT = 10
+MAX_ATTEMPTS = 3
 
 
 class TaskScheduler:
@@ -13,8 +19,56 @@ class TaskScheduler:
         self.node = node
         self.load_balancer = LoadBalancer(node)
 
-        # Store tasks scheduled by this node
+        # Store scheduled tasks
         self.pending_tasks = {}
+
+    # ---------------------------------
+    # SEND TASK TO SELECTED NODE
+    # ---------------------------------
+
+    def send_task_attempt(self, task_id, selected_node):
+
+        task = self.pending_tasks[task_id]
+
+        target_address = selected_node.get("address")
+        target_id = selected_node.get("node_id")
+
+        if not target_address or not target_id:
+            raise ValueError("Invalid target node.")
+
+        if self.node.transport is None:
+            raise RuntimeError("Local node is not running.")
+
+        # Count this worker as attempted before sending
+        task["attempts"] += 1
+        task["attempted_nodes"].add(target_id)
+
+        message = dict(task["message"])
+        message["target_id"] = target_id
+        message["attempt"] = task["attempts"]
+
+        message_data = json.dumps(message).encode("utf-8")
+
+        self.node.transport.sendto(
+            message_data,
+            tuple(target_address)
+        )
+
+        # Update current target
+        task["target_node"] = selected_node["node_name"]
+        task["target_address"] = tuple(target_address)
+        task["target_id"] = target_id
+        task["message"] = message
+        task["status"] = "SENT"
+
+        print("\n========== TASK SCHEDULER ==========")
+        print("Task ID:", task_id)
+        print("Task Name:", task["task_name"])
+        print("Selected Node:", task["target_node"])
+        print("Target Address:", task["target_address"])
+        print("Attempt:", task["attempts"])
+        print("Task Status: SENT")
+        print("====================================")
 
     # ---------------------------------
     # SCHEDULE TASK
@@ -32,12 +86,6 @@ class TaskScheduler:
             print("Task could not be scheduled.")
             return None
 
-        target_address = selected_node.get("address")
-
-        if not target_address:
-            print("Selected node has no valid address.")
-            return None
-
         task_id = str(uuid.uuid4())
 
         task_message = {
@@ -50,36 +98,107 @@ class TaskScheduler:
             "created_at": datetime.now(timezone.utc).isoformat()
         }
 
+        self.pending_tasks[task_id] = {
+            "task_name": task_name,
+            "target_node": None,
+            "target_address": None,
+            "target_id": None,
+            "status": "CREATED",
+            "attempts": 0,
+            "max_attempts": MAX_ATTEMPTS,
+            "attempted_nodes": set(),
+            "message": task_message,
+            "result": None,
+            "timeout_task": None
+        }
+
         try:
 
-            message_data = json.dumps(task_message).encode("utf-8")
+            self.send_task_attempt(task_id, selected_node)
 
-            self.node.transport.sendto(
-                message_data,
-                tuple(target_address)
+            self.pending_tasks[task_id]["timeout_task"] = (
+                asyncio.create_task(
+                    self.monitor_timeout(task_id)
+                )
             )
-
-            self.pending_tasks[task_id] = {
-                "task_name": task_name,
-                "target_node": selected_node["node_name"],
-                "target_address": target_address,
-                "status": "SENT"
-            }
-
-            print("\n========== TASK SCHEDULER ==========")
-            print("Task ID:", task_id)
-            print("Task Name:", task_name)
-            print("Selected Node:", selected_node["node_name"])
-            print("Target Address:", target_address)
-            print("Task Status: SENT")
-            print("====================================")
 
             return task_id
 
-        except (TypeError, ValueError, OSError) as error:
+        except (TypeError, ValueError, OSError, RuntimeError) as error:
+
+            self.pending_tasks.pop(task_id, None)
 
             print("Task scheduling failed:", error)
             return None
+
+    # ---------------------------------
+    # MONITOR TASK TIMEOUT
+    # ---------------------------------
+
+    async def monitor_timeout(self, task_id):
+
+        while True:
+
+            await asyncio.sleep(TASK_TIMEOUT)
+
+            task = self.pending_tasks.get(task_id)
+
+            if task is None:
+                return
+
+            if task["status"] in ("SUCCESS", "FAILED"):
+                return
+
+            # Maximum attempts reached
+            if task["attempts"] >= task["max_attempts"]:
+                task["status"] = "FAILED"
+                task["result"] = (
+                    "Task timed out after maximum attempts."
+                )
+
+                print("\n========== TASK FAILED ==========")
+                print("Task ID:", task_id)
+                print("Reason: Maximum attempts reached.")
+                print("Attempts:", task["attempts"])
+                print("=================================")
+
+                return
+
+            print("\n========== TASK FAILOVER ==========")
+            print("Task ID:", task_id)
+            print("Failed Node:", task["target_node"])
+            print("Selecting another healthy node...")
+            print("===================================")
+
+            # Exclude all previously attempted workers
+            selected_node = self.load_balancer.select_best_node(
+                excluded_node_ids=task["attempted_nodes"]
+            )
+
+            if selected_node is None:
+
+                task["status"] = "FAILED"
+                task["result"] = (
+                    "No alternative healthy node available."
+                )
+
+                print("Task failed: No alternative worker.")
+                return
+
+            try:
+
+                self.send_task_attempt(task_id, selected_node)
+
+            except (TypeError, ValueError, OSError, RuntimeError) as error:
+
+                print("Failover sending failed:", error)
+
+            if task["attempts"] >= task["max_attempts"]:
+                task["status"] = "FAILED"
+                task["result"] = str(error)
+                return
+
+                # Try another worker after the next timeout
 
     # ---------------------------------
     # HANDLE TASK RESULT
@@ -99,11 +218,18 @@ class TaskScheduler:
 
         task = self.pending_tasks[task_id]
 
+        if task["status"] in ("SUCCESS", "FAILED"):
+            return
+
+        timeout_task = task.get("timeout_task")
+
+        if timeout_task and not timeout_task.done():
+            timeout_task.cancel()
+
         status = message.get("status")
 
         if status == "success":
             task["status"] = "SUCCESS"
-
         else:
             task["status"] = "FAILED"
 
@@ -113,17 +239,18 @@ class TaskScheduler:
         print("Task ID:", task_id)
         print("Task Name:", task["task_name"])
         print("Target Node:", task["target_node"])
+        print("Attempts:", task["attempts"])
         print("Status:", task["status"])
         print("Result:", task["result"])
         print("====================================")
 
     # ---------------------------------
-    # DISPLAY PENDING TASKS
+    # DISPLAY TASKS
     # ---------------------------------
 
     def show_pending_tasks(self):
 
-        print("\n========== PENDING TASKS ==========")
+        print("\n========== TASK STATUS ==========")
 
         if not self.pending_tasks:
             print("No tasks scheduled.")
@@ -134,6 +261,7 @@ class TaskScheduler:
             print("\nTask ID:", task_id)
             print("Task Name:", task["task_name"])
             print("Target Node:", task["target_node"])
+            print("Attempts:", task["attempts"])
             print("Status:", task["status"])
 
-        print("===================================")
+        print("=================================")
