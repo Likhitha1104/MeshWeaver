@@ -70,9 +70,36 @@ class TaskManager:
         print("Task Name:", task_name)
 
         # Validate task ID
-        if not isinstance(task_id, str) or not task_id:
+        if not isinstance(task_id, str) or not task_id.strip():
+            print("Rejected task: Invalid task ID.")
             return
 
+        # Validate sender ID
+        sender_id = message.get("sender_id")
+
+        if not isinstance(sender_id, str) or len(sender_id) != 40:
+            print("Rejected task: Invalid sender ID.")
+            return
+
+        try:
+            int(sender_id, 16)
+        except ValueError:
+            print("Rejected task: Sender ID must be hexadecimal.")
+            return
+
+        # Validate target ID
+        target_id = message.get("target_id")
+
+        if target_id != self.node.node_id:
+            print("Rejected task: Request is addressed to another node.")
+            return
+
+        # Check known sender address when available
+        sender = self.node.peer_resources.get(sender_id)
+
+        if sender and tuple(sender.get("address", ())) != tuple(addr):
+            print("Rejected task: Sender address mismatch.")
+            return
         # Check for duplicate tasks
         if task_id in self.completed_tasks:
 

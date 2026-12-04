@@ -362,7 +362,9 @@ async def main():
             "type": "TASK_REQUEST",
             "task_id": duplicate_task_id,
             "task_name": "add_numbers",
-            "payload": {"args": [10, 20]}
+            "payload": {"args": [10, 20]},
+            "sender_id": node1.node_id,
+            "target_id": node3.node_id
         }
 
         # Send the task for the first time
@@ -388,8 +390,131 @@ async def main():
             node3.task_manager.completed_tasks.get(duplicate_task_id)
         )
         print("===========================================")
-                # WEEK 3: TEST UNEXPECTED WORKER RESULT REJECTION
+        # WEEK 3: TEST UNEXPECTED WORKER RESULT REJECTION
+        # WEEK 3: TEST TASK REQUEST VALIDATION
 
+        print("\n========== TASK REQUEST VALIDATION TEST ==========")
+
+        # Temporarily register Node1 as a known peer of Node3
+        original_peer = node3.peer_resources.get(node1.node_id)
+
+        node3.peer_resources[node1.node_id] = {
+            "node_name": "Node1",
+            "address": ("127.0.0.1", 9001),
+            "cpu": 20,
+            "ram": 30
+        }
+
+        # Capture responses instead of sending real UDP messages
+        original_send_result = node3.task_manager.send_result
+        captured_results = []
+
+        node3.task_manager.send_result = (
+            lambda task_id, status, result, addr:
+            captured_results.append(
+                (task_id, status, result, addr)
+            )
+        )
+
+        try:
+            # Test 1: Missing sender ID
+            node3.task_manager.execute_task(
+                {
+                    "task_id": "validation-missing-sender",
+                    "task_name": "add_numbers",
+                    "payload": {"args": [10, 20]},
+                    "target_id": node3.node_id
+                },
+                ("127.0.0.1", 9001)
+            )
+
+            assert "validation-missing-sender" not in (
+                node3.task_manager.completed_tasks
+            )
+            print("Test 1 PASSED: Missing sender ID rejected.")
+
+            # Test 2: Invalid sender ID
+            node3.task_manager.execute_task(
+                {
+                    "task_id": "validation-invalid-sender",
+                    "task_name": "add_numbers",
+                    "payload": {"args": [10, 20]},
+                    "sender_id": "invalid-id",
+                    "target_id": node3.node_id
+                },
+                ("127.0.0.1", 9001)
+            )
+
+            assert "validation-invalid-sender" not in (
+                node3.task_manager.completed_tasks
+            )
+            print("Test 2 PASSED: Invalid sender ID rejected.")
+
+            # Test 3: Wrong target ID
+            node3.task_manager.execute_task(
+                {
+                    "task_id": "validation-wrong-target",
+                    "task_name": "add_numbers",
+                    "payload": {"args": [10, 20]},
+                    "sender_id": node1.node_id,
+                    "target_id": node1.node_id
+                },
+                ("127.0.0.1", 9001)
+            )
+
+            assert "validation-wrong-target" not in (
+                node3.task_manager.completed_tasks
+            )
+            print("Test 3 PASSED: Wrong target ID rejected.")
+
+            # Test 4: Sender address mismatch
+            node3.task_manager.execute_task(
+                {
+                    "task_id": "validation-wrong-address",
+                    "task_name": "add_numbers",
+                    "payload": {"args": [10, 20]},
+                    "sender_id": node1.node_id,
+                    "target_id": node3.node_id
+                },
+                ("127.0.0.1", 9999)
+            )
+
+            assert "validation-wrong-address" not in (
+                node3.task_manager.completed_tasks
+            )
+            print("Test 4 PASSED: Sender address mismatch rejected.")
+
+            # Test 5: Valid sender and target
+            node3.task_manager.execute_task(
+                {
+                    "task_id": "validation-valid-request",
+                    "task_name": "add_numbers",
+                    "payload": {"args": [10, 20]},
+                    "sender_id": node1.node_id,
+                    "target_id": node3.node_id
+                },
+                ("127.0.0.1", 9001)
+            )
+
+            assert (
+                node3.task_manager.completed_tasks[
+                    "validation-valid-request"
+                ] == 30
+            )
+
+            assert captured_results[-1][1] == "success"
+            assert captured_results[-1][2] == 30
+
+            print("Test 5 PASSED: Valid request accepted.")
+            print("TASK REQUEST VALIDATION TEST PASSED.")
+
+        finally:
+            node3.task_manager.send_result = original_send_result
+
+            if original_peer is None:
+                node3.peer_resources.pop(node1.node_id, None)
+            else:
+                node3.peer_resources[node1.node_id] = original_peer
         print("\n========== RESULT SENDER VALIDATION TEST ==========")
 
         validation_task_id = "wrong-worker-test-001"
