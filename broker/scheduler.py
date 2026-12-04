@@ -193,12 +193,8 @@ class TaskScheduler:
 
                 print("Failover sending failed:", error)
 
-            if task["attempts"] >= task["max_attempts"]:
-                task["status"] = "FAILED"
-                task["result"] = str(error)
-                return
-
-                # Try another worker after the next timeout
+            # Wait for this worker's response.
+            # The next timeout check handles the maximum-attempt limit.
 
     # ---------------------------------
     # HANDLE TASK RESULT

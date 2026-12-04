@@ -209,6 +209,99 @@ async def main():
             original_handle_message(message, addr)
 
         node3.task_manager.handle_message = ignore_retry_task
+                # WEEK 3: TEST MAXIMUM RETRY ATTEMPTS
+
+        print("\n========== MAXIMUM RETRY TEST ==========")
+
+        original_select_for_max_test = (
+            node1.task_scheduler.load_balancer.select_best_node
+        )
+
+        original_timeout = scheduler_module.TASK_TIMEOUT
+
+        # Simulate three different workers
+        simulated_workers = [
+            {
+                "node_id": "simulated-worker-1",
+                "node_name": "Worker1",
+                "address": ("127.0.0.1", 9101),
+                "cpu": 20.0,
+                "ram": 20.0
+            },
+            {
+                "node_id": "simulated-worker-2",
+                "node_name": "Worker2",
+                "address": ("127.0.0.1", 9102),
+                "cpu": 25.0,
+                "ram": 25.0
+            },
+            {
+                "node_id": "simulated-worker-3",
+                "node_name": "Worker3",
+                "address": ("127.0.0.1", 9103),
+                "cpu": 30.0,
+                "ram": 30.0
+            }
+        ]
+
+        # Select a worker that has not already been attempted
+        def select_simulated_worker(excluded_node_ids=None):
+
+            excluded = set(excluded_node_ids or [])
+
+            for worker in simulated_workers:
+
+                if worker["node_id"] not in excluded:
+                    return worker
+
+            return None
+
+        try:
+
+            scheduler_module.TASK_TIMEOUT = 1
+
+            node1.task_scheduler.load_balancer.select_best_node = (
+                select_simulated_worker
+            )
+
+            max_retry_task_id = node1.task_scheduler.schedule_task(
+                "add_numbers",
+                {"args": [50, 25]}
+            )
+
+            if max_retry_task_id is not None:
+
+                # Allow all three attempts to time out
+                await asyncio.sleep(3.5)
+
+                max_retry_task = (
+                    node1.task_scheduler.pending_tasks[max_retry_task_id]
+                )
+
+                print("\n========== MAXIMUM RETRY RESULT ==========")
+                print("Task ID:", max_retry_task_id)
+                print("Attempts:", max_retry_task["attempts"])
+                print("Status:", max_retry_task["status"])
+                print("Result:", max_retry_task["result"])
+                print("==========================================")
+
+                assert max_retry_task["attempts"] == 3
+                assert max_retry_task["status"] == "FAILED"
+
+                print("Maximum retry test PASSED.")
+
+            else:
+                raise AssertionError(
+                    "Maximum retry test could not be scheduled."
+                )
+
+        finally:
+
+            node1.task_scheduler.load_balancer.select_best_node = (
+                original_select_for_max_test
+            )
+
+            scheduler_module.TASK_TIMEOUT = original_timeout
 
         # Select Node3 for the first attempt.
         # Return no alternative worker during failover.
@@ -259,7 +352,7 @@ async def main():
 
         node3.task_manager.handle_message = original_handle_message
 
-            # WEEK 3: TEST DUPLICATE TASK HANDLING
+        # WEEK 3: TEST DUPLICATE TASK HANDLING
 
         print("\n========== DUPLICATE TASK TEST ==========")
 
