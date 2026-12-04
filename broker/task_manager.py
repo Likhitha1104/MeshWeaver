@@ -1,0 +1,147 @@
+
+import time
+
+
+class TaskManager:
+
+    def __init__(self, node):
+
+        self.node = node
+
+        # Store completed task IDs to prevent duplicate execution
+        self.completed_tasks = {}
+
+        # Allowed task functions
+        self.task_handlers = {
+            "add_numbers": self.add_numbers,
+            "multiply_numbers": self.multiply_numbers,
+            "subtract_numbers": self.subtract_numbers,
+            "sum_list": self.sum_list
+        }
+
+    # ---------------------------------
+    # TASK FUNCTIONS
+    # ---------------------------------
+
+    def add_numbers(self, a, b):
+        return a + b
+
+    def multiply_numbers(self, a, b):
+        return a * b
+
+    def subtract_numbers(self, a, b):
+        return a - b
+
+    def sum_list(self, numbers):
+        return sum(numbers)
+
+    # ---------------------------------
+    # HANDLE INCOMING TASK
+    # ---------------------------------
+
+    def handle_message(self, message, addr):
+
+        message_type = message.get("type")
+
+        if message_type == "TASK_REQUEST":
+
+            self.execute_task(message, addr)
+
+        elif message_type == "TASK_RESULT":
+
+            print("\n========== TASK RESULT ==========")
+            print("Task ID:", message.get("task_id"))
+            print("Result:", message.get("result"))
+            print("Status:", message.get("status"))
+            print("=================================")
+
+    # ---------------------------------
+    # EXECUTE TASK
+    # ---------------------------------
+
+    def execute_task(self, message, addr):
+
+        task_id = message.get("task_id")
+        task_name = message.get("task_name")
+        payload = message.get("payload", {})
+
+        print("\n========== TASK RECEIVED ==========")
+        print("Task ID:", task_id)
+        print("Task Name:", task_name)
+
+        # Validate task ID
+        if not isinstance(task_id, str) or not task_id:
+            return
+
+        # Check for duplicate tasks
+        if task_id in self.completed_tasks:
+
+            previous_result = self.completed_tasks[task_id]
+
+            self.send_result(
+                task_id,
+                "success",
+                previous_result,
+                addr
+            )
+
+            return
+
+        try:
+
+            # Only execute approved functions
+            if task_name not in self.task_handlers:
+                raise ValueError("Unsupported task.")
+
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid task payload.")
+
+            arguments = payload.get("args", [])
+
+            if not isinstance(arguments, list):
+                raise ValueError("Arguments must be a list.")
+
+            # Execute the approved function
+            handler = self.task_handlers[task_name]
+
+            result = handler(*arguments)
+
+            # Store successful result
+            self.completed_tasks[task_id] = result
+
+            print("Task executed successfully.")
+            print("Result:", result)
+
+            self.send_result(
+                task_id,
+                "success",
+                result,
+                addr
+            )
+
+        except Exception as error:
+
+            print("Task execution failed:", error)
+
+            self.send_result(
+                task_id,
+                "error",
+                str(error),
+                addr
+            )
+
+    # ---------------------------------
+    # SEND RESULT TO REQUESTER
+    # ---------------------------------
+
+    def send_result(self, task_id, status, result, addr):
+
+        response = {
+            "type": "TASK_RESULT",
+            "task_id": task_id,
+            "status": status,
+            "result": result,
+            "completed_at": time.time()
+        }
+
+        self.node.send_message(response, addr)
