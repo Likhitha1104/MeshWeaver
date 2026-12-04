@@ -8,6 +8,7 @@ import psutil
 
 from broker.task_manager import TaskManager
 from broker.scheduler import TaskScheduler
+from network.heartbeat import HeartbeatManager
 
 # Kademlia configuration
 K = 20
@@ -43,7 +44,8 @@ class KademliaNode(asyncio.DatagramProtocol):
         # Week 3: Task execution and scheduling
         self.task_manager = TaskManager(self)
         self.task_scheduler = TaskScheduler(self)
-
+        # Heartbeat monitoring
+        self.heartbeat_manager = HeartbeatManager(self)
         # Initialize CPU measurement
         psutil.cpu_percent(interval=None)
 
@@ -312,6 +314,12 @@ class KademliaNode(asyncio.DatagramProtocol):
             elif message_type == "GOSSIP":
 
                 self.receive_gossip(message, addr)
+            elif message_type == "HEARTBEAT":
+
+                self.heartbeat_manager.handle_message(
+                    message,
+                    addr
+                )    
             # WEEK 3: REMOTE TASK COMMUNICATION
             elif message_type in ("TASK_REQUEST", "TASK_RESULT"):
 
@@ -678,7 +686,9 @@ async def main():
         gossip_task = asyncio.create_task(
             node.gossip_loop()
         )
-
+        heartbeat_task = asyncio.create_task(
+            node.heartbeat_manager.heartbeat_loop()
+        )
         print("\nGossip Protocol started.")
         print("Resource sharing interval: 5 seconds.")
 
@@ -696,8 +706,10 @@ async def main():
     finally:
 
         if 'gossip_task' in locals():
-
             gossip_task.cancel()
+
+        if 'heartbeat_task' in locals():
+            heartbeat_task.cancel()
 
         node.close()
 
