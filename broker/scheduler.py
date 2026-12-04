@@ -199,31 +199,47 @@ class TaskScheduler:
     # ---------------------------------
     # HANDLE TASK RESULT
     # ---------------------------------
-
-    def handle_result(self, message):
+    def handle_result(self, message, addr):
 
         task_id = message.get("task_id")
 
-        if not isinstance(task_id, str):
+        # Validate task ID
+        if not isinstance(task_id, str) or not task_id:
             print("Invalid task result received.")
             return
 
+        # Check whether this task exists
         if task_id not in self.pending_tasks:
             print("Unknown task result received:", task_id)
             return
 
         task = self.pending_tasks[task_id]
 
+        # Ignore results for tasks already completed
         if task["status"] in ("SUCCESS", "FAILED"):
             return
 
+        # Validate result status
+        status = message.get("status")
+
+        if status not in ("success", "error"):
+            print("Invalid task result status:", status)
+            return
+
+        # Verify that the result came from the currently assigned worker
+        expected_address = task.get("target_address")
+
+        if not expected_address or tuple(addr) != tuple(expected_address):
+            print("Rejected task result from unexpected worker:", addr)
+            return
+
+        # Cancel timeout monitoring after receiving a valid result
         timeout_task = task.get("timeout_task")
 
         if timeout_task and not timeout_task.done():
             timeout_task.cancel()
 
-        status = message.get("status")
-
+        # Update task status
         if status == "success":
             task["status"] = "SUCCESS"
         else:

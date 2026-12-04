@@ -347,7 +347,7 @@ class KademliaNode(asyncio.DatagramProtocol):
                 print("Status:", message.get("status"))
                 print("Result:", message.get("result"))
                 print("==========================================")
-                self.task_scheduler.handle_result(message)
+                self.task_scheduler.handle_result(message,addr)
         except (
             json.JSONDecodeError,
             UnicodeDecodeError,

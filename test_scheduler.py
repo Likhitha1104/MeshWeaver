@@ -388,6 +388,52 @@ async def main():
             node3.task_manager.completed_tasks.get(duplicate_task_id)
         )
         print("===========================================")
+                # WEEK 3: TEST UNEXPECTED WORKER RESULT REJECTION
+
+        print("\n========== RESULT SENDER VALIDATION TEST ==========")
+
+        validation_task_id = "wrong-worker-test-001"
+
+        node1.task_scheduler.pending_tasks[validation_task_id] = {
+            "task_name": "add_numbers",
+            "target_node": "Node3",
+            "target_address": ("127.0.0.1", 9003),
+            "target_id": node3.node_id,
+            "status": "SENT",
+            "attempts": 1,
+            "timeout_task": None,
+            "result": None
+        }
+
+        fake_result = {
+            "task_id": validation_task_id,
+            "status": "success",
+            "result": 30
+        }
+
+        # Send result from an unexpected address
+        node1.task_scheduler.handle_result(
+            fake_result,
+            ("127.0.0.1", 9004)
+        )
+
+        task = node1.task_scheduler.pending_tasks[validation_task_id]
+
+        assert task["status"] == "SENT"
+        print("Unexpected worker result rejected successfully.")
+
+        # Send result from the correct worker
+        node1.task_scheduler.handle_result(
+            fake_result,
+            ("127.0.0.1", 9003)
+        )
+
+        assert task["status"] == "SUCCESS"
+        assert task["result"] == 30
+
+        print("Correct worker result accepted successfully.")
+        print("RESULT SENDER VALIDATION TEST PASSED.")
+        print("===================================================")
     finally:
 
         for task in background_tasks:
