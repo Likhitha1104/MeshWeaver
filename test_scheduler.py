@@ -185,7 +185,81 @@ async def main():
         print("Status:", malformed_task["status"])
         print("Result:", malformed_task["result"])
         print("==========================================")
-                # WEEK 3: TEST DUPLICATE TASK HANDLING
+
+            # WEEK 3: TEST RETRY EXHAUSTION
+
+        print("\n========== RETRY EXHAUSTION TEST ==========")
+
+        # Save the original methods
+        original_select_best_node = (
+            node1.task_scheduler.load_balancer.select_best_node
+        )
+
+        original_handle_message = node3.task_manager.handle_message
+
+        retry_task_id = None
+
+        # Make Node3 ignore only this test task
+        def ignore_retry_task(message, addr):
+
+            if message.get("task_id") == retry_task_id:
+                print("Node3 ignored retry test task.")
+                return
+
+            original_handle_message(message, addr)
+
+        node3.task_manager.handle_message = ignore_retry_task
+
+        # Select Node3 for the first attempt.
+        # Return no alternative worker during failover.
+        def select_node_for_retry_test(excluded_node_ids=None):
+
+            if excluded_node_ids:
+                return None
+
+            return {
+                "node_id": node3.node_id,
+                "node_name": "Node3",
+                "address": ("127.0.0.1", 9003),
+                "cpu": 30.0,
+                "ram": 30.0
+            }
+
+        node1.task_scheduler.load_balancer.select_best_node = (
+            select_node_for_retry_test
+        )
+
+        # Schedule the task
+        retry_task_id = node1.task_scheduler.schedule_task(
+            "add_numbers",
+            {"args": [50, 25]}
+        )
+
+        if retry_task_id is not None:
+
+            # Wait longer than TASK_TIMEOUT (10 seconds)
+            await asyncio.sleep(11)
+
+            retry_task = node1.task_scheduler.pending_tasks[retry_task_id]
+
+            print("\n========== RETRY EXHAUSTION RESULT ==========")
+            print("Task ID:", retry_task_id)
+            print("Attempts:", retry_task["attempts"])
+            print("Status:", retry_task["status"])
+            print("Result:", retry_task["result"])
+            print("=============================================")
+
+        else:
+            print("Retry test task could not be scheduled.")
+
+        # Restore original methods
+        node1.task_scheduler.load_balancer.select_best_node = (
+            original_select_best_node
+        )
+
+        node3.task_manager.handle_message = original_handle_message
+
+            # WEEK 3: TEST DUPLICATE TASK HANDLING
 
         print("\n========== DUPLICATE TASK TEST ==========")
 
