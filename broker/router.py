@@ -1,56 +1,97 @@
 
+import time
 import psutil
+
+from network.heartbeat import HEARTBEAT_TIMEOUT
 
 
 class LoadBalancer:
 
     def __init__(self, node):
-
         self.node = node
 
-    # Get local node resources
+    # ---------------------------------
+    # GET LOCAL NODE RESOURCES
+    # ---------------------------------
+
     def get_local_resources(self):
+
+        address = None
+
+        if self.node.transport:
+            address = self.node.transport.get_extra_info(
+                "sockname"
+            )
 
         return {
             "node_id": self.node.node_id,
             "node_name": self.node.node_name,
-            "address": (
-                self.node.transport.get_extra_info("sockname")
-                if self.node.transport else None
-            ),
+            "address": address,
             "cpu": psutil.cpu_percent(interval=None),
             "ram": psutil.virtual_memory().percent
         }
 
-    # Collect resources from all available nodes
+    # ---------------------------------
+    # COLLECT HEALTHY NODES
+    # ---------------------------------
+
     def get_available_nodes(self):
 
         nodes = []
 
-        # Add current node
+        # Include current node
         local = self.get_local_resources()
+
         nodes.append(local)
 
-        # Add discovered peer resources
+        current_time = time.monotonic()
+
+        heartbeat_manager = self.node.heartbeat_manager
+
+        # Check discovered peer resources
         for node_id, resource in self.node.peer_resources.items():
+
+            # Check heartbeat history
+            last_seen = heartbeat_manager.last_seen.get(node_id)
+
+            if last_seen is None:
+                continue
+
+            # Ignore inactive peers
+            if current_time - last_seen > HEARTBEAT_TIMEOUT:
+                continue
 
             cpu = resource.get("cpu")
             ram = resource.get("ram")
+            address = resource.get("address")
 
-            if cpu is None or ram is None:
+            # Validate resource information
+            try:
+                cpu = float(cpu)
+                ram = float(ram)
+            except (TypeError, ValueError):
+                continue
+
+            if not (0 <= cpu <= 100 and 0 <= ram <= 100):
+                continue
+
+            if not isinstance(address, tuple) or len(address) != 2:
                 continue
 
             nodes.append({
                 "node_id": node_id,
                 "node_name": resource.get("node_name"),
-                "address": resource.get("address"),
-                "cpu": float(cpu),
-                "ram": float(ram)
+                "address": address,
+                "cpu": cpu,
+                "ram": ram
             })
 
         return nodes
 
-    # Select the node with the lowest resource usage
+    # ---------------------------------
+    # SELECT BEST NODE
+    # ---------------------------------
+
     def select_best_node(self):
 
         nodes = self.get_available_nodes()
@@ -79,9 +120,10 @@ class LoadBalancer:
         )
 
         print("\n========== LOAD BALANCER ==========")
-        print("Available nodes:")
+        print("Healthy available nodes:")
 
         for node in available_nodes:
+
             print(
                 f"{node['node_name']}: "
                 f"CPU={node['cpu']}%, "
