@@ -26,7 +26,6 @@ class TaskScheduler:
             print("Node is not running.")
             return None
 
-        # Ask load balancer to select the best node
         selected_node = self.load_balancer.select_best_node()
 
         if selected_node is None:
@@ -39,10 +38,8 @@ class TaskScheduler:
             print("Selected node has no valid address.")
             return None
 
-        # Generate a unique task ID
         task_id = str(uuid.uuid4())
 
-        # Prepare task message
         task_message = {
             "type": "TASK_REQUEST",
             "task_id": task_id,
@@ -55,16 +52,13 @@ class TaskScheduler:
 
         try:
 
-            # Convert message into JSON
             message_data = json.dumps(task_message).encode("utf-8")
 
-            # Send task to selected node
             self.node.transport.sendto(
                 message_data,
                 tuple(target_address)
             )
 
-            # Store task details
             self.pending_tasks[task_id] = {
                 "task_name": task_name,
                 "target_node": selected_node["node_name"],
@@ -73,10 +67,10 @@ class TaskScheduler:
             }
 
             print("\n========== TASK SCHEDULER ==========")
-            print(f"Task ID: {task_id}")
-            print(f"Task Name: {task_name}")
-            print(f"Selected Node: {selected_node['node_name']}")
-            print(f"Target Address: {target_address}")
+            print("Task ID:", task_id)
+            print("Task Name:", task_name)
+            print("Selected Node:", selected_node["node_name"])
+            print("Target Address:", target_address)
             print("Task Status: SENT")
             print("====================================")
 
@@ -84,8 +78,44 @@ class TaskScheduler:
 
         except (TypeError, ValueError, OSError) as error:
 
-            print(f"Task scheduling failed: {error}")
+            print("Task scheduling failed:", error)
             return None
+
+    # ---------------------------------
+    # HANDLE TASK RESULT
+    # ---------------------------------
+
+    def handle_result(self, message):
+
+        task_id = message.get("task_id")
+
+        if not isinstance(task_id, str):
+            print("Invalid task result received.")
+            return
+
+        if task_id not in self.pending_tasks:
+            print("Unknown task result received:", task_id)
+            return
+
+        task = self.pending_tasks[task_id]
+
+        status = message.get("status")
+
+        if status == "success":
+            task["status"] = "SUCCESS"
+
+        else:
+            task["status"] = "FAILED"
+
+        task["result"] = message.get("result")
+
+        print("\n========== TASK COMPLETED ==========")
+        print("Task ID:", task_id)
+        print("Task Name:", task["task_name"])
+        print("Target Node:", task["target_node"])
+        print("Status:", task["status"])
+        print("Result:", task["result"])
+        print("====================================")
 
     # ---------------------------------
     # DISPLAY PENDING TASKS
@@ -101,9 +131,9 @@ class TaskScheduler:
 
         for task_id, task in self.pending_tasks.items():
 
-            print(f"\nTask ID: {task_id}")
-            print(f"Task Name: {task['task_name']}")
-            print(f"Target Node: {task['target_node']}")
-            print(f"Status: {task['status']}")
+            print("\nTask ID:", task_id)
+            print("Task Name:", task["task_name"])
+            print("Target Node:", task["target_node"])
+            print("Status:", task["status"])
 
         print("===================================")

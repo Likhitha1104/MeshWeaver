@@ -321,9 +321,13 @@ class KademliaNode(asyncio.DatagramProtocol):
                     addr
                 )    
             # WEEK 3: REMOTE TASK COMMUNICATION
-            elif message_type in ("TASK_REQUEST", "TASK_RESULT"):
+            elif message_type == "TASK_REQUEST":
 
                 self.task_manager.handle_message(message, addr)
+            
+            elif message_type == "TASK_RESULT":
+            
+                self.task_scheduler.handle_result(message)
         except (
             json.JSONDecodeError,
             UnicodeDecodeError,
