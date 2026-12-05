@@ -9,6 +9,7 @@ import psutil
 from broker.task_manager import TaskManager
 from broker.scheduler import TaskScheduler
 from network.heartbeat import HeartbeatManager
+from broker.security import generate_key_pair, serialize_public_key
 
 # Kademlia configuration
 K = 20
@@ -28,7 +29,9 @@ class KademliaNode(asyncio.DatagramProtocol):
         ).hexdigest()
 
         self.node_id_int = int(self.node_id, 16)
-
+        # Ed25519 identity keys
+        self.private_key, self.public_key = generate_key_pair()
+        self.public_key_hex = serialize_public_key(self.public_key)
         self.transport = None
 
         # Create 160 routing buckets
@@ -38,6 +41,8 @@ class KademliaNode(asyncio.DatagramProtocol):
 
         # Pending FIND_NODE requests
         self.pending_requests = {}
+        # Public keys trusted through a separate trusted setup
+        self.trusted_peer_keys = {}
 
         # Store received CPU/RAM information
         self.peer_resources = {}

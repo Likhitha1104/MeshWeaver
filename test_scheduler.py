@@ -1,9 +1,8 @@
-
 import asyncio
 
 import broker.scheduler as scheduler_module
+from broker.security import sign_message
 from projects.kademlia_node import KademliaNode
-
 
 async def main():
 
@@ -77,7 +76,9 @@ async def main():
             "cpu": 30.0,
             "ram": 30.0
         }
-
+        # Trust Node1's public key on both worker nodes
+        node2.trusted_peer_keys[node1.node_id] = node1.public_key_hex
+        node3.trusted_peer_keys[node1.node_id] = node1.public_key_hex
         # Mark both peers as recently alive
         now = loop.time()
 
@@ -477,7 +478,11 @@ async def main():
             "sender_id": node1.node_id,
             "target_id": node3.node_id
         }
-
+        # Sign the duplicate task request
+        duplicate_message["signature"] = sign_message(
+            duplicate_message,
+            node1.private_key
+        )
         # Send the task for the first time
         node1.send_message(
             duplicate_message,
@@ -595,15 +600,22 @@ async def main():
             )
             print("Test 4 PASSED: Sender address mismatch rejected.")
 
-            # Test 5: Valid sender and target
+            # Test 5: Valid sender and target with a valid signature
+            valid_message = {
+                "task_id": "validation-valid-request",
+                "task_name": "add_numbers",
+                "payload": {"args": [10, 20]},
+                "sender_id": node1.node_id,
+                "target_id": node3.node_id
+            }
+
+            valid_message["signature"] = sign_message(
+                valid_message,
+                node1.private_key
+            )
+
             node3.task_manager.execute_task(
-                {
-                    "task_id": "validation-valid-request",
-                    "task_name": "add_numbers",
-                    "payload": {"args": [10, 20]},
-                    "sender_id": node1.node_id,
-                    "target_id": node3.node_id
-                },
+                valid_message,
                 ("127.0.0.1", 9001)
             )
 

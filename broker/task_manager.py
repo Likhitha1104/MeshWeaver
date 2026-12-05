@@ -1,6 +1,6 @@
 
 import time
-
+from broker.security import verify_signature
 
 class TaskManager:
 
@@ -101,6 +101,18 @@ class TaskManager:
         if sender and tuple(sender.get("address", ())) != tuple(addr):
             print("Rejected task: Sender address mismatch.")
             return
+
+        # Verify the sender's cryptographic signature
+        trusted_public_key = self.node.trusted_peer_keys.get(sender_id)
+
+        if trusted_public_key is None:
+            print("Rejected task: Sender is not trusted.")
+            return
+
+        if not verify_signature(message, trusted_public_key):
+            print("Rejected task: Invalid message signature.")
+            return
+
         # Check for duplicate tasks
         if task_id in self.completed_tasks:
 

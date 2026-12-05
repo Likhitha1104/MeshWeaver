@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from broker.router import LoadBalancer
-
+from broker.security import sign_message
 
 # Retry configuration
 TASK_TIMEOUT = 10
@@ -46,9 +46,12 @@ class TaskScheduler:
         message = dict(task["message"])
         message["target_id"] = target_id
         message["attempt"] = task["attempts"]
-
+        # Sign the task request for this specific attempt
+        message["signature"] = sign_message(
+            message,
+            self.node.private_key
+        )
         message_data = json.dumps(message).encode("utf-8")
-
         self.node.transport.sendto(
             message_data,
             tuple(target_address)
