@@ -1,100 +1,198 @@
-# MeshWeaver
-### Zero-Dependency P2P Async Task Broker
+﻿# MeshWeaver
+### Peer-to-Peer Asynchronous Task Broker
 
 ## Overview
 
-MeshWeaver is a Peer-to-Peer (P2P) asynchronous task broker designed to support communication between distributed nodes, peer discovery, and remote task execution.
+MeshWeaver is a Python-based peer-to-peer (P2P) asynchronous task broker. It allows multiple nodes to discover one another, exchange resource information, and distribute tasks across a network.
 
-The project uses Python's asyncio framework for asynchronous communication and implements peer discovery and Kademlia-based Distributed Hash Table (DHT) functionality.
+The project uses Python's asyncio framework and UDP communication to support asynchronous networking and distributed task processing. It also implements Kademlia-based peer discovery and routing.
+
+> Note: Although the original project title uses "Zero-Dependency", the current implementation requires the third-party Python packages listed in requirements.txt.
 
 ## Features
 
-- Asynchronous client-server communication
-- UDP-based peer communication
-- Peer discovery
-- Kademlia Distributed Hash Table (DHT)
+- Asynchronous UDP communication between nodes
+- Kademlia-based peer discovery and routing
+- Node joining through a bootstrap node
+- Automatic resource gossip
+- CPU and memory resource monitoring
+- Heartbeat-based node monitoring
 - Remote task execution
-- Task scheduling and management
-- Resource-aware load balancing
+- Asynchronous task scheduling
+- Resource-aware worker selection and load balancing
+- Task timeout and retry handling
+- Worker failover when a worker is unavailable
+- Duplicate task protection and cached results
+- Ed25519 signature verification for task requests
+- Timestamp and nonce-based replay protection
+- Peer address and incoming message validation
 
 ## Technologies Used
 
 - Python
-- Asyncio
-- UDP Networking
-- Kademlia DHT
-- Cloudpickle
-- Psutil
+- asyncio
+- UDP networking
+- Kademlia Distributed Hash Table (DHT)
 - JSON
+- cloudpickle
+- psutil
+- cryptography
+- Ed25519 digital signatures
 
 ## Project Structure
 
 ```text
 MeshWeaver/
-├── broker/
-│   ├── router.py
-│   ├── scheduler.py
-│   └── task_manager.py
-├── network/
-├── projects/
-│   ├── kademlia_node.py
-│   └── peer_discovery.py
-├── tests/
-├── client.py
-├── server.py
-├── main.py
-├── requirements.txt
-├── .gitignore
-└── README.md
+|
+|-- broker/
+|   |-- router.py
+|   |-- scheduler.py
+|   |-- security.py
+|   |-- task_manager.py
+|   |-- __init__.py
+|
+|-- network/
+|   |-- heartbeat.py
+|   |-- __init__.py
+|
+|-- projects/
+|   |-- kademlia_node.py
+|   |-- peer_discovery.py
+|   |-- __init__.py
+|
+|-- tests/
+|   |-- __init__.py
+|
+|-- client.py
+|-- server.py
+|-- main.py
+|-- test_scheduler.py
+|-- test_security.py
+|-- test_peer_validation.py
+|-- test_message_validation.py
+|-- requirements.txt
+|-- .gitignore
+|-- README.md
 ```
 
 ## Installation
 
-Clone the repository:
+### 1. Clone the repository
 
 ```bash
-git clone YOUR_REPOSITORY_URL
-cd MeshWeaver
+git clone https://github.com/Likhitha1104/Projects.git
+cd Projects
 ```
 
-Create a virtual environment:
+### 2. Create a virtual environment
 
 ```bash
 python -m venv .venv
 ```
 
-Activate it on Windows:
+### 3. Activate the environment on Windows
 
 ```powershell
 .venv\Scripts\Activate.ps1
 ```
 
-Install dependencies:
+### 4. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-## Execution
+## Running MeshWeaver
 
-Run the server:
+### Basic UDP demonstration
+
+Run:
 
 ```bash
-python server.py
+python main.py
 ```
 
-Run the client in another terminal:
+This starts a local UDP server and client. The client sends a message and receives a response.
+
+### Starting the distributed network
+
+Open three separate terminals in the project directory. Activate the virtual environment in each terminal.
+
+**Terminal 1: Start the first node**
 
 ```bash
-python client.py
+python -m projects.kademlia_node --node Node1 --port 9001
 ```
 
-Additional node and task execution modules are available in the project folders.
+**Terminal 2: Start the second node**
+
+```bash
+python -m projects.kademlia_node --node Node2 --port 9002 --bootstrap 127.0.0.1:9001
+```
+
+**Terminal 3: Start the third node**
+
+```bash
+python -m projects.kademlia_node --node Node3 --port 9003 --bootstrap 127.0.0.1:9001
+```
+
+Node1 acts as the initial bootstrap node. Node2 and Node3 join the network through Node1.
+
+The nodes start their gossip and heartbeat processes automatically.
+
+Press `Ctrl+C` in a terminal to stop its node.
+
+### Command-line arguments
+
+| Argument | Description |
+|---|---|
+| `--node` | Required node name |
+| `--port` | Required UDP port |
+| `--bootstrap` | Optional bootstrap node address |
+| `--lookup-name` | Optional name to look up in the network; requires `--bootstrap` |
+
+## Running Tests
+
+Run the following commands from the project root.
+
+### 1. Check Python syntax
+
+```bash
+python -m compileall -q broker projects network
+```
+
+### 2. Test peer validation
+
+```bash
+python test_peer_validation.py
+```
+
+### 3. Test incoming message validation
+
+```bash
+python test_message_validation.py
+```
+
+### 4. Test security and signature verification
+
+```bash
+python -m unittest -v test_security.py
+```
+
+### 5. Test task scheduling and failover
+
+```bash
+python test_scheduler.py
+```
 
 ## Project Objective
 
-The objective of MeshWeaver is to explore distributed computing through asynchronous communication, decentralized peer discovery, and remote task processing.
+The objective of MeshWeaver is to demonstrate distributed computing concepts through asynchronous peer communication, decentralized node discovery, resource-aware task scheduling, remote task execution, and fault handling.
+
+## Security Note
+
+MeshWeaver includes task request signature verification and replay protection. These mechanisms do not mean that every network message is authenticated. Run the network only between trusted nodes.
 
 ## License
 
-To be decided.
+No license has been specified yet.
