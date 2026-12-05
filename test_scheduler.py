@@ -351,6 +351,118 @@ async def main():
 
         node3.task_manager.handle_message = original_handle_message
 
+                # WEEK 3: TEST FAILED FAILOVER SEND
+
+        print("\n========== FAILED FAILOVER SEND TEST ==========")
+
+        original_select_for_send_test = (
+            node1.task_scheduler.load_balancer.select_best_node
+        )
+
+        original_send_attempt = (
+            node1.task_scheduler.send_task_attempt
+        )
+
+        original_timeout_for_send_test = scheduler_module.TASK_TIMEOUT
+
+        failed_send_task_id = "failed-send-failover-test"
+
+        failed_send_task = {
+            "task_name": "add_numbers",
+            "target_node": "Worker1",
+            "target_address": ("127.0.0.1", 9101),
+            "target_id": "worker-1",
+            "status": "SENT",
+            "attempts": 1,
+            "max_attempts": 3,
+            "attempted_nodes": {"worker-1"},
+            "message": {},
+            "result": None,
+            "timeout_task": None
+        }
+
+        node1.task_scheduler.pending_tasks[failed_send_task_id] = (
+            failed_send_task
+        )
+
+        def select_worker_for_send_test(excluded_node_ids=None):
+
+            excluded_node_ids = excluded_node_ids or set()
+
+            if "worker-2" not in excluded_node_ids:
+                return {
+                    "node_id": "worker-2",
+                    "node_name": "Worker2",
+                    "address": ("127.0.0.1", 9102)
+                }
+
+            if "worker-3" not in excluded_node_ids:
+                return {
+                    "node_id": "worker-3",
+                    "node_name": "Worker3",
+                    "address": ("127.0.0.1", 9103)
+                }
+
+            return None
+
+        def simulate_send_attempt(task_id, selected_node):
+
+            task = node1.task_scheduler.pending_tasks[task_id]
+
+            task["attempts"] += 1
+            task["attempted_nodes"].add(selected_node["node_id"])
+
+            if selected_node["node_id"] == "worker-2":
+                raise OSError("Simulated worker send failure.")
+
+            task["target_node"] = selected_node["node_name"]
+            task["target_address"] = selected_node["address"]
+            task["target_id"] = selected_node["node_id"]
+            task["status"] = "SUCCESS"
+
+            print("Simulated successful send to Worker3.")
+
+        try:
+
+            scheduler_module.TASK_TIMEOUT = 0.01
+
+            node1.task_scheduler.load_balancer.select_best_node = (
+                select_worker_for_send_test
+            )
+
+            node1.task_scheduler.send_task_attempt = (
+                simulate_send_attempt
+            )
+
+            await node1.task_scheduler.monitor_timeout(
+                failed_send_task_id
+            )
+
+            assert failed_send_task["attempts"] == 3
+            assert failed_send_task["status"] == "SUCCESS"
+            assert failed_send_task["target_node"] == "Worker3"
+
+            print("Failed send to Worker2 handled successfully.")
+            print("Worker3 selected without waiting for another timeout.")
+            print("FAILED FAILOVER SEND TEST PASSED.")
+
+        finally:
+
+            node1.task_scheduler.load_balancer.select_best_node = (
+                original_select_for_send_test
+            )
+
+            node1.task_scheduler.send_task_attempt = (
+                original_send_attempt
+            )
+
+            scheduler_module.TASK_TIMEOUT = (
+                original_timeout_for_send_test
+            )
+
+            node1.task_scheduler.pending_tasks.pop(
+                failed_send_task_id, None
+            )
         # WEEK 3: TEST DUPLICATE TASK HANDLING
 
         print("\n========== DUPLICATE TASK TEST ==========")

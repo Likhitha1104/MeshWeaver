@@ -170,31 +170,43 @@ class TaskScheduler:
             print("Selecting another healthy node...")
             print("===================================")
 
-            # Exclude all previously attempted workers
-            selected_node = self.load_balancer.select_best_node(
-                excluded_node_ids=task["attempted_nodes"]
-            )
+                        # Try alternative workers until one accepts the task
+            while task["attempts"] < task["max_attempts"]:
 
-            if selected_node is None:
-
-                task["status"] = "FAILED"
-                task["result"] = (
-                    "No alternative healthy node available."
+                selected_node = self.load_balancer.select_best_node(
+                    excluded_node_ids=task["attempted_nodes"]
                 )
 
-                print("Task failed: No alternative worker.")
-                return
+                if selected_node is None:
 
-            try:
+                    task["status"] = "FAILED"
+                    task["result"] = (
+                        "No alternative healthy node available."
+                    )
 
-                self.send_task_attempt(task_id, selected_node)
+                    print("Task failed: No alternative worker.")
+                    return
 
-            except (TypeError, ValueError, OSError, RuntimeError) as error:
+                try:
 
-                print("Failover sending failed:", error)
+                    self.send_task_attempt(task_id, selected_node)
 
-            # Wait for this worker's response.
-            # The next timeout check handles the maximum-attempt limit.
+                    # Successfully sent to the alternative worker
+                    break
+
+                except (TypeError, ValueError, OSError, RuntimeError) as error:
+
+                    print("Failover sending failed:", error)
+
+                    if task["attempts"] >= task["max_attempts"]:
+
+                        task["status"] = "FAILED"
+                        task["result"] = (
+                            "Task could not be sent after maximum attempts."
+                        )
+
+                        print("Task failed: Maximum send attempts reached.")
+                        return
 
     # ---------------------------------
     # HANDLE TASK RESULT
@@ -226,7 +238,7 @@ class TaskScheduler:
             print("Invalid task result status:", status)
             return
 
-                # Verify the result sender ID
+        # Verify the result sender ID
         expected_id = task.get("target_id")
         sender_id = message.get("sender_id")
 
