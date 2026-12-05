@@ -226,11 +226,26 @@ class TaskScheduler:
             print("Invalid task result status:", status)
             return
 
-        # Verify that the result came from the currently assigned worker
+                # Verify the result sender ID
+        expected_id = task.get("target_id")
+        sender_id = message.get("sender_id")
+
+        if not expected_id or sender_id != expected_id:
+            print("Rejected task result from unexpected worker ID:", sender_id)
+            return
+
+        # Verify the task attempt number
+        attempt = message.get("attempt")
+
+        if type(attempt) is not int or attempt != task.get("attempts"):
+            print("Rejected task result with invalid attempt:", attempt)
+            return
+
+        # Verify the result came from the currently assigned worker address
         expected_address = task.get("target_address")
 
         if not expected_address or tuple(addr) != tuple(expected_address):
-            print("Rejected task result from unexpected worker:", addr)
+            print("Rejected task result from unexpected worker address:", addr)
             return
 
         # Cancel timeout monitoring after receiving a valid result

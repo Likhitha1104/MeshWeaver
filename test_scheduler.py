@@ -147,8 +147,7 @@ async def main():
         print("Status:", error_task["status"])
         print("Result:", error_task["result"])
         print("=======================================")
-                # WEEK 3: TEST INVALID TASK ARGUMENTS
-
+            # WEEK 3: TEST INVALID TASK ARGUMENTS
         print("\n========== INVALID ARGUMENT TEST ==========")
 
         invalid_task_id = node1.task_scheduler.schedule_task(
@@ -410,9 +409,9 @@ async def main():
         captured_results = []
 
         node3.task_manager.send_result = (
-            lambda task_id, status, result, addr:
+            lambda task_id, status, result, addr, attempt=None:
             captured_results.append(
-                (task_id, status, result, addr)
+                (task_id, status, result, addr, attempt)
             )
         )
 
@@ -533,7 +532,9 @@ async def main():
         fake_result = {
             "task_id": validation_task_id,
             "status": "success",
-            "result": 30
+            "result": 30,
+            "sender_id": node3.node_id,
+            "attempt": 1
         }
 
         # Send result from an unexpected address
@@ -546,6 +547,29 @@ async def main():
 
         assert task["status"] == "SENT"
         print("Unexpected worker result rejected successfully.")
+                # Test rejection of an incorrect worker ID
+        wrong_sender_result = fake_result.copy()
+        wrong_sender_result["sender_id"] = node1.node_id
+
+        node1.task_scheduler.handle_result(
+            wrong_sender_result,
+            ("127.0.0.1", 9003)
+        )
+
+        assert task["status"] == "SENT"
+        print("Incorrect worker ID rejected successfully.")
+
+        # Test rejection of an incorrect attempt number
+        wrong_attempt_result = fake_result.copy()
+        wrong_attempt_result["attempt"] = 2
+
+        node1.task_scheduler.handle_result(
+            wrong_attempt_result,
+            ("127.0.0.1", 9003)
+        )
+
+        assert task["status"] == "SENT"
+        print("Incorrect task attempt rejected successfully.")
 
         # Send result from the correct worker
         node1.task_scheduler.handle_result(

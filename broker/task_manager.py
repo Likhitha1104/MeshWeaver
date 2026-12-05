@@ -64,6 +64,7 @@ class TaskManager:
         task_id = message.get("task_id")
         task_name = message.get("task_name")
         payload = message.get("payload", {})
+        attempt = message.get("attempt")
 
         print("\n========== TASK RECEIVED ==========")
         print("Task ID:", task_id)
@@ -109,7 +110,8 @@ class TaskManager:
                 task_id,
                 "success",
                 previous_result,
-                addr
+                addr,
+                attempt
             )
 
             return
@@ -143,9 +145,9 @@ class TaskManager:
                 task_id,
                 "success",
                 result,
-                addr
+                addr,
+                attempt
             )
-
         except Exception as error:
 
             print("Task execution failed:", error)
@@ -154,20 +156,23 @@ class TaskManager:
                 task_id,
                 "error",
                 str(error),
-                addr
+                addr,
+                attempt
             )
 
     # ---------------------------------
     # SEND RESULT TO REQUESTER
     # ---------------------------------
 
-    def send_result(self, task_id, status, result, addr):
+    def send_result(self, task_id, status, result, addr,  attempt=None):
 
         response = {
             "type": "TASK_RESULT",
             "task_id": task_id,
             "status": status,
             "result": result,
+            "sender_id": self.node.node_id,
+            "attempt": attempt,
             "completed_at": time.time()
         }
 
