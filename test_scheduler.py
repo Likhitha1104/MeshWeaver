@@ -1,5 +1,6 @@
 import asyncio
-
+import time
+import uuid
 import broker.scheduler as scheduler_module
 from broker.security import sign_message
 from projects.kademlia_node import KademliaNode
@@ -476,7 +477,9 @@ async def main():
             "task_name": "add_numbers",
             "payload": {"args": [10, 20]},
             "sender_id": node1.node_id,
-            "target_id": node3.node_id
+            "target_id": node3.node_id,
+            "nonce": str(uuid.uuid4()),
+            "timestamp": time.time()
         }
         # Sign the duplicate task request
         duplicate_message["signature"] = sign_message(
@@ -606,7 +609,9 @@ async def main():
                 "task_name": "add_numbers",
                 "payload": {"args": [10, 20]},
                 "sender_id": node1.node_id,
-                "target_id": node3.node_id
+                "target_id": node3.node_id,
+                "nonce": "12345678-1234-1234-1234-123456789012",
+                "timestamp": time.time()
             }
 
             valid_message["signature"] = sign_message(
@@ -629,6 +634,59 @@ async def main():
             assert captured_results[-1][2] == 30
 
             print("Test 5 PASSED: Valid request accepted.")
+                        # Test 6: Expired timestamp is rejected
+            expired_message = {
+                "task_id": "validation-expired-request",
+                "task_name": "add_numbers",
+                "payload": {"args": [10, 20]},
+                "sender_id": node1.node_id,
+                "target_id": node3.node_id,
+                "nonce": "22345678-1234-1234-1234-123456789012",
+                "timestamp": time.time() - 600
+            }
+
+            expired_message["signature"] = sign_message(
+                expired_message,
+                node1.private_key
+            )
+
+            node3.task_manager.execute_task(
+                expired_message,
+                ("127.0.0.1", 9001)
+            )
+
+            assert "validation-expired-request" not in (
+                node3.task_manager.completed_tasks
+            )
+
+            print("Test 6 PASSED: Expired request rejected.")
+
+            # Test 7: Reused nonce is rejected
+            replay_message = {
+                "task_id": "validation-replayed-request",
+                "task_name": "add_numbers",
+                "payload": {"args": [10, 20]},
+                "sender_id": node1.node_id,
+                "target_id": node3.node_id,
+                "nonce": valid_message["nonce"],
+                "timestamp": time.time()
+            }
+
+            replay_message["signature"] = sign_message(
+                replay_message,
+                node1.private_key
+            )
+
+            node3.task_manager.execute_task(
+                replay_message,
+                ("127.0.0.1", 9001)
+            )
+
+            assert "validation-replayed-request" not in (
+                node3.task_manager.completed_tasks
+            )
+
+            print("Test 7 PASSED: Reused nonce rejected.")
             print("TASK REQUEST VALIDATION TEST PASSED.")
 
         finally:

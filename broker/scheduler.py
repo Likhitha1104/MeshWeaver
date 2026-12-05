@@ -2,6 +2,7 @@
 import asyncio
 import json
 import uuid
+import time
 from datetime import datetime, timezone
 
 from broker.router import LoadBalancer
@@ -46,6 +47,9 @@ class TaskScheduler:
         message = dict(task["message"])
         message["target_id"] = target_id
         message["attempt"] = task["attempts"]
+        # Add replay-protection fields for this attempt
+        message["nonce"] = str(uuid.uuid4())
+        message["timestamp"] = time.time()
         # Sign the task request for this specific attempt
         message["signature"] = sign_message(
             message,
