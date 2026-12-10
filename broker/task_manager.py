@@ -171,20 +171,6 @@ class TaskManager:
 
         # Remember this nonce
         self.seen_nonces[nonce_key] = current_time
-        if task_id in self.completed_tasks:
-
-            previous_result = self.completed_tasks[task_id]
-
-            self.send_result(
-                task_id,
-                "success",
-                previous_result,
-                addr,
-                attempt
-            )
-
-            return
-
         try:
 
             # Only execute approved functions
