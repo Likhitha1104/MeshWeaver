@@ -7,7 +7,6 @@ MeshWeaver is a Python-based peer-to-peer (P2P) asynchronous task broker. It all
 
 The project uses Python's asyncio framework and UDP communication to support asynchronous networking and distributed task processing. It also implements Kademlia-based peer discovery and routing.
 
-> Note: Although the original project title uses "Zero-Dependency", the current implementation requires the third-party Python packages listed in requirements.txt.
 
 ## Features
 
