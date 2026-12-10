@@ -6,6 +6,11 @@ import hashlib
 import uuid
 import psutil
 
+from broker.task_manager import TaskManager
+from broker.scheduler import TaskScheduler
+from network.heartbeat import HeartbeatManager
+from broker.security import generate_key_pair, serialize_public_key
+
 # Kademlia configuration
 K = 20
 LOOKUP_TIMEOUT = 3
@@ -24,7 +29,9 @@ class KademliaNode(asyncio.DatagramProtocol):
         ).hexdigest()
 
         self.node_id_int = int(self.node_id, 16)
-
+        # Ed25519 identity keys
+        self.private_key, self.public_key = generate_key_pair()
+        self.public_key_hex = serialize_public_key(self.public_key)
         self.transport = None
 
         # Create 160 routing buckets
@@ -34,10 +41,16 @@ class KademliaNode(asyncio.DatagramProtocol):
 
         # Pending FIND_NODE requests
         self.pending_requests = {}
+        # Public keys trusted through a separate trusted setup
+        self.trusted_peer_keys = {}
 
         # Store received CPU/RAM information
         self.peer_resources = {}
-
+        # Week 3: Task execution and scheduling
+        self.task_manager = TaskManager(self)
+        self.task_scheduler = TaskScheduler(self)
+        # Heartbeat monitoring
+        self.heartbeat_manager = HeartbeatManager(self)
         # Initialize CPU measurement
         psutil.cpu_percent(interval=None)
 
@@ -83,7 +96,12 @@ class KademliaNode(asyncio.DatagramProtocol):
     # ADD PEER
     # ---------------------------------
 
+
     def add_peer(self, peer_id, address):
+
+        # Validate peer ID
+        if not isinstance(peer_id, str):
+            return
 
         if peer_id == self.node_id:
             return
@@ -94,7 +112,25 @@ class KademliaNode(asyncio.DatagramProtocol):
 
             int(peer_id, 16)
 
-        except ValueError:
+        except (ValueError, TypeError):
+            return
+
+        # Validate peer address
+        if not isinstance(address, (tuple, list)):
+            return
+
+        if len(address) != 2:
+            return
+
+        host, port = address
+
+        if not isinstance(host, str) or not host.strip():
+            return
+
+        if not isinstance(port, int) or isinstance(port, bool):
+            return
+
+        if not 1 <= port <= 65535:
             return
 
         bucket_index = self.calculate_bucket(peer_id)
@@ -109,7 +145,7 @@ class KademliaNode(asyncio.DatagramProtocol):
 
             if peer["node_id"] == peer_id:
 
-                peer["address"] = address
+                peer["address"] = (host, port)
                 return
 
         # Add new peer
@@ -117,13 +153,14 @@ class KademliaNode(asyncio.DatagramProtocol):
 
             bucket.append({
                 "node_id": peer_id,
-                "address": address
+                "address": (host, port)
             })
 
             print("\nNew peer added to routing table.")
             print(f"Peer ID: {peer_id}")
-            print(f"Peer address: {address}")
+            print(f"Peer address: {(host, port)}")
             print(f"Bucket index: {bucket_index}")
+
 
     # ---------------------------------
     # GET ALL PEERS
@@ -163,10 +200,21 @@ class KademliaNode(asyncio.DatagramProtocol):
     def send_message(self, message, address):
 
         if self.transport is None:
+            print("Cannot send message: transport is None")
+            return
+
+        if self.transport.is_closing():
+            print("Cannot send message: transport is closing")
             return
 
         data = json.dumps(message).encode()
 
+        print(
+            f"\nUDP SEND: {self.node_name} "
+            f"-> {address}, Type: {message.get('type')}"
+        )
+        print("SENDER SOCKET:", self.transport.get_extra_info("sockname"))
+        print("DESTINATION:", address)
         self.transport.sendto(data, address)
 
     # ---------------------------------
@@ -174,12 +222,23 @@ class KademliaNode(asyncio.DatagramProtocol):
     # ---------------------------------
 
     def datagram_received(self, data, addr):
-
+        print(
+            f"\nUDP RECEIVE: {self.node_name} "
+            f"<- {addr}, Bytes: {len(data)}"
+        )
         try:
 
             message = json.loads(data.decode())
 
+            if not isinstance(message, dict):
+                print("Invalid message: Expected a JSON object.")
+                return
+
             message_type = message.get("type")
+
+            if not isinstance(message_type, str):
+                print("Invalid message: Missing or invalid message type.")
+                return
 
             # JOIN REQUEST
             if message_type == "JOIN":
@@ -215,21 +274,40 @@ class KademliaNode(asyncio.DatagramProtocol):
                 }
 
                 self.send_message(response, addr)
-
             # PEER DISCOVERY RESPONSE
             elif message_type == "PEERS":
 
-                for peer in message.get("peers", []):
+                peer_list = message.get("peers")
 
-                    address = (
-                        peer["host"],
-                        peer["port"]
-                    )
+                if not isinstance(peer_list, list):
+                    return
 
-                    self.add_peer(
-                        peer["node_id"],
-                        address
-                    )
+                # Limit the number of peers processed
+                for peer in peer_list[:100]:
+
+                    if not isinstance(peer, dict):
+                        continue
+
+                    peer_id = peer.get("node_id")
+                    host = peer.get("host")
+                    port = peer.get("port")
+
+                    if not isinstance(peer_id, str):
+                        continue
+
+                    if not isinstance(host, str) or not host.strip():
+                        continue
+
+                    if not isinstance(port, int) or isinstance(port, bool):
+                        continue
+
+                    if not 1 <= port <= 65535:
+                        continue
+
+                    address = (host, port)
+
+                    self.add_peer(peer_id, address)
+
 
             # FIND_NODE REQUEST
             elif message_type == "FIND_NODE":
@@ -306,7 +384,26 @@ class KademliaNode(asyncio.DatagramProtocol):
             elif message_type == "GOSSIP":
 
                 self.receive_gossip(message, addr)
+            elif message_type == "HEARTBEAT":
 
+                self.heartbeat_manager.handle_message(
+                    message,
+                    addr
+                )    
+            # WEEK 3: REMOTE TASK COMMUNICATION
+            elif message_type == "TASK_REQUEST":
+
+                self.task_manager.handle_message(message, addr)
+            
+            elif message_type == "TASK_RESULT":
+
+                print("\n========== TASK RESULT RECEIVED ==========")
+                print("Received by:", self.node_name)
+                print("Task ID:", message.get("task_id"))
+                print("Status:", message.get("status"))
+                print("Result:", message.get("result"))
+                print("==========================================")
+                self.task_scheduler.handle_result(message,addr)
         except (
             json.JSONDecodeError,
             UnicodeDecodeError,
@@ -669,7 +766,9 @@ async def main():
         gossip_task = asyncio.create_task(
             node.gossip_loop()
         )
-
+        heartbeat_task = asyncio.create_task(
+            node.heartbeat_manager.heartbeat_loop()
+        )
         print("\nGossip Protocol started.")
         print("Resource sharing interval: 5 seconds.")
 
@@ -687,8 +786,10 @@ async def main():
     finally:
 
         if 'gossip_task' in locals():
-
             gossip_task.cancel()
+
+        if 'heartbeat_task' in locals():
+            heartbeat_task.cancel()
 
         node.close()
 
