@@ -194,4 +194,4 @@ MeshWeaver includes task request signature verification and replay protection. T
 
 ## License
 
-No license has been specified yet.
+"MIT License. See LICENSE."
